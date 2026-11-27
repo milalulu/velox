@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1B2733"/>
+      <stop offset="1" stop-color="#0D141C"/>
+    </linearGradient>
+    <linearGradient id="steel" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#EAF3FF"/>
+      <stop offset="1" stop-color="#6FA8D8"/>
+    </linearGradient>
+    <radialGradient id="ember">
+      <stop offset="0" stop-color="#FFD08A"/>
+      <stop offset="1" stop-color="#FF8F40"/>
+    </radialGradient>
+  </defs>
+  <rect x="16" y="16" width="480" height="480" rx="104" fill="url(#bg)"/>
+  <!-- anvil body -->
+  <path d="M126 332 L280 332 L318 292 L384 292 L384 318 L338 318 L306 352 L126 352 Z" fill="url(#steel)"/>
+  <path d="M196 352 L246 352 L246 396 L196 396 Z" fill="url(#steel)"/>
+  <path d="M158 396 L288 396 L288 418 L158 418 Z" fill="url(#steel)" fill-opacity="0.85"/>
+  <!-- plane wing rising from the anvil -->
+  <path d="M150 282 L290 118 L268 236 L342 248 L246 292 Z" fill="#FFFFFF"/>
+  <path d="M290 118 L268 236 L342 248 Z" fill="#3390EC" fill-opacity="0.55"/>
+  <circle cx="374" cy="150" r="13" fill="url(#ember)"/>
+  <circle cx="402" cy="182" r="6" fill="#FF8F40" fill-opacity="0.7"/>
+</svg>

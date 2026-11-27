@@ -1,0 +1,14 @@
+/target
+/out
+dist/
+**/*.rs.bk
+.env
+*.session
+.session
+.tg.session
+.opencode/
+/data
+last-chat
+theme-mode
+notifications
+emoji-recents

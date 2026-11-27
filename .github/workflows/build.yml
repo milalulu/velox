@@ -1,0 +1,190 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: System dependencies (winit / iced tiny-skia / alsa for rodio)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libxkbcommon-dev libwayland-dev libx11-dev \
+            libxcursor-dev libxrandr-dev libxi-dev libxext-dev \
+            libasound2-dev \
+            imagemagick fonts-dejavu-core
+
+      - name: Toolchain Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build (release)
+        env:
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
+        run: cargo build --release
+
+      - name: Tests
+        run: cargo test --workspace
+
+      - name: Tarball Linux
+        run: |
+          mkdir -p dist
+          cp target/release/velox dist/velox
+          tar -C dist -czf dist/velox-linux-$(uname -m).tar.gz velox
+          cp install.sh dist/install.sh
+          chmod +x dist/install.sh
+
+      - name: AppImage - AppDir layout
+        run: |
+          rm -rf AppDir && mkdir -p AppDir/usr/bin
+          cp target/release/velox AppDir/usr/bin/velox
+          # AppImage runtime entry point (required for the image to launch)
+          cat > AppDir/AppRun <<'EOF'
+          #!/bin/sh
+          SELF="$(dirname "$(readlink -f "$0")")"
+          exec "$SELF/usr/bin/velox" "$@"
+          EOF
+          chmod +x AppDir/AppRun
+          # Icon (PNG) + menu entry
+          # App logo (accent disc + white send-plane) — same geometry as
+          # assets/icon.svg / app-iced/src/icons.rs Icon::Logo, scaled 2x.
+          convert -size 256x256 xc:none -fill '#3390ec' \
+            -draw 'circle 128,128 128,0' -fill white \
+            -draw 'polygon 64.4,187.5 203.3,128 64.4,68.5 64.4,114.8 157,128 64.4,161.2' \
+            AppDir/velox.png
+          cat > AppDir/velox.desktop <<'EOF'
+          [Desktop Entry]
+          Type=Application
+          Name=Velox
+          Comment=Minimal Telegram client in Rust
+          Exec=AppRun
+          Icon=velox
+          Terminal=false
+          Categories=Network;Chat;
+          EOF
+
+      - name: AppImage - build the image
+        run: |
+          wget -q https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage -O /tmp/appimagetool
+          chmod +x /tmp/appimagetool
+          ARCH=x86_64 /tmp/appimagetool --appimage-extract-and-run AppDir dist/velox-x86_64.AppImage
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: velox-linux
+          path: dist/
+          if-no-files-found: error
+
+  build-macos:
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Toolchain Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Add cross-compile targets
+        run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build (release, Intel)
+        env:
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
+        run: cargo build --release --target x86_64-apple-darwin
+
+      - name: Build (release, Apple Silicon)
+        env:
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
+        run: cargo build --release --target aarch64-apple-darwin
+
+      - name: Bundle universal binary and tarball
+        run: |
+          mkdir -p dist
+          lipo -create \
+            target/x86_64-apple-darwin/release/velox \
+            target/aarch64-apple-darwin/release/velox \
+            -output dist/velox
+          tar -C dist -czf dist/velox-macos-universal.tar.gz velox
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: velox-macos
+          path: dist/
+          if-no-files-found: error
+
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Toolchain Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build (release)
+        env:
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
+        run: cargo build --release
+
+      - name: Zip the binary
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist, pkg | Out-Null
+          Copy-Item target/release/velox.exe pkg/velox.exe
+          Compress-Archive -Path pkg/velox.exe -DestinationPath dist/velox-windows-x86_64.zip
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: velox-windows
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build-linux, build-macos, build-windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: velox-*
+          path: dist
+          merge-multiple: true
+
+      - name: List dist
+        run: ls -la dist
+
+      - name: GitHub Release (on tag v*)
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
